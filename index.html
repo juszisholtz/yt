@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' https://i.ytimg.com https://*.ytimg.com https://*.ggpht.com data:; connect-src https://www.googleapis.com; style-src 'self'; base-uri 'self'; form-action 'self'">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f0f10" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Watch">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="icon" href="icon-180.png">
+  <link rel="stylesheet" href="style.css">
+  <title>Watch</title>
+</head>
+<body>
+  <header class="top">
+    <div class="bar">
+      <h1 class="brand">Watch</h1>
+      <div class="actions">
+        <button class="icon" id="refreshBtn" aria-label="Refresh">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon" id="settingsBtn" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+        </button>
+      </div>
+    </div>
+    <form class="search" id="searchForm" role="search" autocomplete="off">
+      <input id="searchInput" type="search" placeholder="Search" enterkeyhint="search" aria-label="Search videos">
+      <button type="button" class="clear" id="clearSearch" aria-label="Clear search" hidden>Cancel</button>
+    </form>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+  </header>
+
+  <main id="content" class="content" aria-live="polite"></main>
+
+  <section id="watch" class="watch" hidden aria-label="Video player">
+    <div class="watch-top">
+      <button class="back" id="backBtn">Back</button>
+    </div>
+    <div class="player-wrap"><div id="player"></div></div>
+    <div class="watch-info" id="watchInfo"></div>
+    <div class="upnext" id="upNext" hidden></div>
+  </section>
+
+  <section id="settings" class="sheet" hidden aria-label="Settings"></section>
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
