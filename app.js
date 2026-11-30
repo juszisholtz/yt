@@ -128,7 +128,11 @@ function allowed(v) {
 }
 
 /* ---------- Google sign-in (redirect, works from the Home Screen) ---------- */
-function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ""); }
+function redirectUri() {
+  let path = location.pathname.replace(/index\.html$/, "");
+  if (!path.endsWith("/")) path += "/";
+  return location.origin + path;   // always https://juszisholtz.github.io/yt/
+}
 function getToken() {
   const t = store.get("token");
   return t && t.exp > Date.now() + 60e3 ? t.value : null;
