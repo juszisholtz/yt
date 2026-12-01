@@ -15,6 +15,7 @@ const DEFAULTS = {
   apiKey: "",
   clientId: "",
   minMinutes: 2,
+  openOnYouTube: true,         // play on youtube.com so it saves to watch history
   tabs: [
     { id: "subs",  name: "Subscriptions", type: "subs" },
     { id: "docs",  name: "Documentaries", type: "search", duration: "long", days: 0,
@@ -435,6 +436,10 @@ function loadPlayerApi() {
 }
 
 async function openWatch(v, key) {
+  if (S.openOnYouTube) {
+    window.open("https://www.youtube.com/watch?v=" + encodeURIComponent(v.id), "_blank", "noopener");
+    return;
+  }
   try { player && player.destroy(); } catch {}
   player = null;
   state.watchKey = key;
@@ -507,6 +512,8 @@ function openSettings() {
   f.apiKey = h("input", { type: "text", value: S.apiKey, autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: "AIza..." });
   f.clientId = h("input", { type: "text", value: S.clientId, autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: "....apps.googleusercontent.com" });
   f.min = h("input", { type: "number", inputmode: "decimal", min: "0", step: "0.5", value: String(S.minMinutes) });
+  f.yt = h("input", { type: "checkbox", class: "check" });
+  f.yt.checked = !!S.openOnYouTube;
   f.words = h("textarea", { placeholder: "One word or phrase per line", autocapitalize: "off" });
   f.words.value = S.blockWords || "";
 
@@ -533,6 +540,7 @@ function openSettings() {
     S.clientId = f.clientId.value.trim();
     S.minMinutes = Math.max(0, Number(f.min.value) || 0);
     S.blockWords = f.words.value;
+    S.openOnYouTube = f.yt.checked;
     S.tabs.forEach((t) => { if (f["tab_" + t.id]) t.q = f["tab_" + t.id].value; });
     if (JSON.stringify(S.tabs) !== before) S.tabs.forEach((t) => { store.del("cache." + t.id); delete state.lists[t.id]; });
     saveSettings();
@@ -555,6 +563,13 @@ function openSettings() {
       h("div", { class: "row" },
         signedIn ? h("button", { class: "secondary", onclick: () => { signOut(); closeSettings(); } }, "Sign out")
                  : h("button", { class: "primary", onclick: () => { save(); signIn(); } }, "Sign in with Google"))),
+
+    h("div", { class: "group" },
+      h("h3", {}, "Playback"),
+      h("label", { class: "toggle" },
+        h("span", {}, h("strong", {}, "Open videos on YouTube"),
+          h("span", { class: "hint" }, "Saves to your YouTube history. Turn off to play here on this page instead (no history).")),
+        f.yt)),
 
     h("div", { class: "group" },
       h("h3", {}, "Filters"),
