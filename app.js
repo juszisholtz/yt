@@ -16,7 +16,7 @@ const SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 // A Client ID is public by design.
 const BUILT_IN = {
   apiKey: "AIzaSyDHf0jLLPYbNm8rkPrSALcxM7Zab81OjZw",
-  clientId: ""
+  clientId: "57978273331-4idohgqs2bhdl8m3s5l5tb174ajn9dge.apps.googleusercontent.com"
 };
 
 const DEFAULTS = {
