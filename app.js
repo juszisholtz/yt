@@ -28,8 +28,8 @@ const DEFAULTS = {
     { id: "subs",  name: "Subscriptions", type: "subs" },
     { id: "docs",  name: "Documentaries", type: "search", duration: "long", days: 0,
       q: "history documentary\nscience documentary\nnature documentary\neducational documentary" },
-    { id: "ai",    name: "AI", type: "search", days: 14,
-      q: "AI news\nAI tutorial\nClaude AI\nAI agents\nAI automation workflow" },
+    { id: "ai",    name: "AI", type: "channels",
+      channels: "@raycfu\n@nicksaraev\n@nateherk\n@indydevdan\n@ColeMedin\n@AIJasonZ\n@mreflow" },
     { id: "torah", name: "Torah", type: "search", days: 45,
       q: "parsha shiur\nhalacha shiur\ndaf yomi\nhashkafa shiur" },
     { id: "photo", name: "Photography", type: "search", days: 365,
@@ -114,6 +114,12 @@ function loadSettings() {
   const s = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
   if (!Array.isArray(s.tabs) || !s.tabs.length) s.tabs = JSON.parse(JSON.stringify(DEFAULTS.tabs));
   if (!Array.isArray(s.blockChannels)) s.blockChannels = [];
+  if (!s.aiChannelsV1) {               // switch the AI tab to hand-picked channels once
+    const ai = s.tabs.find((t) => t.id === "ai");
+    const def = DEFAULTS.tabs.find((t) => t.id === "ai");
+    if (ai) { ai.type = "channels"; ai.channels = def.channels; }
+    s.aiChannelsV1 = true;
+  }
   if (!s.playHereV2) { s.openOnYouTube = false; s.playHereV2 = true; }   // switch everyone back to playing in the app once
   return withBuiltIn(s);
 }
@@ -288,6 +294,59 @@ async function channelUploads(id, pageToken) {
   return { items: vids, next: r.nextPageToken || null };
 }
 
+function channelLines(t) {
+  return (t.channels || "").split("\n").map((l) => l.split("#")[0].trim()).filter(Boolean);
+}
+async function resolveChannel(line) {
+  const cache = store.get("handles", {});
+  if (cache[line]) return cache[line];
+  let r;
+  if (/^UC[\w-]{22}$/.test(line)) r = await yt("channels", { part: "snippet", id: line });
+  else r = await yt("channels", { part: "snippet", forHandle: line.replace(/^@/, "") });
+  const it = r.items && r.items[0];
+  if (!it) return null;
+  const c = { id: it.id, name: decodeEntities(it.snippet.title), thumb: it.snippet.thumbnails?.default?.url || "" };
+  const fresh = store.get("handles", {});   // re-read: other lookups may have saved meanwhile
+  fresh[line] = c; store.set("handles", fresh);
+  return c;
+}
+const unresolved = new Set();
+async function channelsFeed(t) {
+  const ids = [];
+  await pool(channelLines(t), 6, async (line) => {
+    try {
+      const c = await resolveChannel(line);
+      if (!c) { unresolved.add(line); return; }
+      unresolved.delete(line);
+      if (blockedIds.has(c.id)) return;
+      const r = await yt("playlistItems", { part: "contentDetails", playlistId: "UU" + c.id.slice(2), maxResults: 10 });
+      for (const it of r.items || []) if (it.contentDetails?.videoId) ids.push(it.contentDetails.videoId);
+    } catch (e) {
+      if (/quota/i.test(String(e.reason))) throw e;
+      unresolved.add(line);
+    }
+  });
+  const vids = await details(ids);
+  vids.sort((a, b) => new Date(b.published) - new Date(a.published));
+  return { items: vids, next: null };
+}
+function addChannelToTab(tabId, c) {
+  const t = tabById(tabId);
+  if (!t || t.type !== "channels") return;
+  const cache = store.get("handles", {});
+  const already = channelLines(t).some((l) => l === c.id || (cache[l] && cache[l].id === c.id));
+  if (already) { toast(`${c.name} is already in ${t.name}`); return; }
+  t.channels = (t.channels ? t.channels.replace(/\s*$/, "") + "\n" : "") + `${c.id} # ${c.name}`;
+  saveSettings();
+  store.del("cache." + t.id); delete state.lists[t.id];
+  toast(`Added ${c.name} to ${t.name}`);
+  render();
+}
+function tabHasChannel(t, id) {
+  const cache = store.get("handles", {});
+  return channelLines(t).some((l) => l === id || (cache[l] && cache[l].id === id));
+}
+
 /* ---------- state ---------- */
 const state = {
   tab: store.get("lastTab", "subs"),
@@ -332,7 +391,7 @@ async function load(key, { force = false, more = false } = {}) {
       res = await searchPage(state.search.q, {}, more ? L?.next : undefined);
     } else {
       const t = tabById(key);
-      res = await searchPage(tabQuery(t), t, more ? L?.next : undefined);
+      res = t.type === "channels" ? await channelsFeed(t) : await searchPage(tabQuery(t), t, more ? L?.next : undefined);
     }
     if (more && L) {
       const seen = new Set(L.items.map((v) => v.id));
@@ -430,6 +489,9 @@ function render() {
     const c = state.channel;
     kids.push(h("button", { class: "crumb", onclick: () => closeChannel() }, "Subscriptions"));
     kids.push(h("div", { class: "chan-head" }, channelAvatar(c), h("h2", {}, c.name)));
+    const addable = S.tabs.filter((t) => t.type === "channels" && !tabHasChannel(t, c.id));
+    if (addable.length) kids.push(h("div", { class: "watch-actions chan-actions" },
+      addable.map((t) => h("button", { onclick: () => addChannelToTab(t.id, c) }, `Add to ${t.name}`))));
     if (state.search) kids.push(h("p", { class: "note" }, h("span", {}, `Results for "${state.search.q}"`),
       h("button", { onclick: clearSearch }, "All videos")));
     if (state.error) kids.push(h("p", { class: "note" }, h("span", {}, state.error)));
@@ -481,6 +543,13 @@ function render() {
     }
   }
 
+  const ct = !state.search && tabById(key);
+  if (ct && ct.type === "channels") {
+    const cache = store.get("handles", {});
+    const chans = channelLines(ct).map((l) => cache[l]).filter(Boolean);
+    if (chans.length) kids.push(h("div", { class: "chips" }, chans.map((c) =>
+      h("button", { class: "chip-btn", onclick: () => openChannel(c) }, channelAvatar(c), h("span", {}, c.name)))));
+  }
   if (state.error) kids.push(h("p", { class: "note" }, h("span", {}, state.error)));
   if (!L && state.loading === key) { kids.push(skeleton()); main.replaceChildren(...kids); return; }
   if (L) videoList(key, L, kids, "Try refreshing, or change the words for this tab in Settings.");
@@ -638,11 +707,14 @@ function openSettings() {
   f.words = h("textarea", { placeholder: "One word or phrase per line", autocapitalize: "off" });
   f.words.value = S.blockWords || "";
 
-  const tabFields = S.tabs.filter((t) => t.type === "search").map((t) => {
-    const ta = h("textarea", { autocapitalize: "off" });
-    ta.value = t.q || "";
+  const tabFields = S.tabs.filter((t) => t.type === "search" || t.type === "channels").map((t) => {
+    const ta = h("textarea", { autocapitalize: "off", autocorrect: "off", spellcheck: "false" });
+    ta.value = (t.type === "channels" ? t.channels : t.q) || "";
     f["tab_" + t.id] = ta;
-    return field(t.name, ta);
+    if (t.type !== "channels") return field(t.name, ta);
+    const bad = channelLines(t).filter((l) => unresolved.has(l));
+    return h("div", {}, field(`${t.name} channels (one @handle per line)`, ta),
+      bad.length ? h("p", { class: "hint" }, `Couldn't find: ${bad.join(", ")}. Check the spelling on YouTube.`) : null);
   });
 
   const chipList = h("div", { class: "chip-list" });
@@ -662,7 +734,7 @@ function openSettings() {
     S.minMinutes = Math.max(0, Number(f.min.value) || 0);
     S.blockWords = f.words.value;
     S.openOnYouTube = f.yt.checked;
-    S.tabs.forEach((t) => { if (f["tab_" + t.id]) t.q = f["tab_" + t.id].value; });
+    S.tabs.forEach((t) => { if (f["tab_" + t.id]) { if (t.type === "channels") t.channels = f["tab_" + t.id].value; else t.q = f["tab_" + t.id].value; } });
     if (JSON.stringify(S.tabs) !== before) S.tabs.forEach((t) => { store.del("cache." + t.id); delete state.lists[t.id]; });
     saveSettings();
     closeSettings();
@@ -704,7 +776,7 @@ function openSettings() {
 
     h("div", { class: "group" },
       h("h3", {}, "Tab topics"),
-      h("p", { class: "hint" }, "Each line is a search. A tab shows videos matching any line."),
+      h("p", { class: "hint" }, "Search tabs: each line is a search. Channel tabs: each line is a channel's @handle, and the tab shows their newest videos. You can also open any channel and tap Add to AI."),
       ...tabFields),
 
     h("div", { class: "group" },
