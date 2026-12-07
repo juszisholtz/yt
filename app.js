@@ -23,7 +23,7 @@ const DEFAULTS = {
   apiKey: "",
   clientId: "",
   minMinutes: 2,
-  openOnYouTube: true,         // play on youtube.com so it saves to watch history
+  openOnYouTube: false,        // true = play on youtube.com (saves history, leaves the app)
   tabs: [
     { id: "subs",  name: "Subscriptions", type: "subs" },
     { id: "docs",  name: "Documentaries", type: "search", duration: "long", days: 0,
@@ -114,6 +114,7 @@ function loadSettings() {
   const s = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
   if (!Array.isArray(s.tabs) || !s.tabs.length) s.tabs = JSON.parse(JSON.stringify(DEFAULTS.tabs));
   if (!Array.isArray(s.blockChannels)) s.blockChannels = [];
+  if (!s.playHereV2) { s.openOnYouTube = false; s.playHereV2 = true; }   // switch everyone back to playing in the app once
   return withBuiltIn(s);
 }
 function withBuiltIn(s) {
