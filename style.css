@@ -182,3 +182,22 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .check::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
 .check:checked { background: #34c759; }
 .check:checked::after { transform: translateX(20px); }
+
+/* Subscriptions: Latest / Channels switch and channel list */
+.seg-row { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; gap: 12px; }
+.seg { display: inline-flex; background: var(--soft); border-radius: 10px; padding: 3px; }
+.seg button { padding: 7px 14px; border-radius: 8px; font-size: 14px; font-weight: 550; color: var(--muted); }
+.seg button[aria-pressed="true"] { background: var(--bg); color: var(--fg); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.link { font-size: 13px; font-weight: 550; color: var(--fg); }
+.chan-list { display: flex; flex-direction: column; margin-bottom: 18px; }
+.chan { display: flex; align-items: center; gap: 14px; padding: 10px 0; width: 100%; }
+.chan:active { opacity: .6; }
+.avatar { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex-shrink: 0; background: var(--soft); }
+.avatar.initial { display: grid; place-items: center; font-weight: 650; font-size: 17px; color: var(--muted); }
+.chan-name { font-size: 16px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 6px 0 6px; }
+.crumb { color: var(--muted); font-size: 14px; font-weight: 550; margin-bottom: 12px; }
+.crumb::before { content: "\2039"; font-size: 20px; line-height: 0; margin-right: 6px; position: relative; top: 1px; }
+.chan-head { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+.chan-head .avatar { width: 56px; height: 56px; }
+.chan-head h2 { font-size: 22px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }

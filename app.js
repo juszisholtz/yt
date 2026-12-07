@@ -240,6 +240,7 @@ async function searchPage(q, opts, pageToken) {
     videoEmbeddable: "true", relevanceLanguage: "en", pageToken
   };
   if (opts.duration) params.videoDuration = opts.duration;
+  if (opts.channelId) { params.channelId = opts.channelId; delete params.relevanceLanguage; }
   if (opts.days) params.publishedAfter = new Date(Date.now() - opts.days * 864e5).toISOString();
   const r = await yt("search", params);
   const ids = (r.items || []).map((i) => i.id?.videoId).filter(Boolean);
@@ -254,7 +255,7 @@ async function refreshChannelList() {
   let pageToken;
   do {
     const r = await yt("subscriptions", { part: "snippet", mine: "true", maxResults: 50, order: "alphabetical", pageToken }, true);
-    for (const it of r.items || []) channels.push({ id: it.snippet.resourceId.channelId, name: decodeEntities(it.snippet.title) });
+    for (const it of r.items || []) channels.push({ id: it.snippet.resourceId.channelId, name: decodeEntities(it.snippet.title), thumb: it.snippet.thumbnails?.default?.url || "" });
     pageToken = r.nextPageToken;
   } while (pageToken);
   store.set("subs", { channels, time: Date.now() });
@@ -279,6 +280,14 @@ async function subsFeed() {
   return { items: vids, next: null };
 }
 
+async function channelUploads(id, pageToken) {
+  const r = await yt("playlistItems", { part: "contentDetails", playlistId: "UU" + id.slice(2), maxResults: 50, pageToken });
+  const ids = (r.items || []).map((i) => i.contentDetails?.videoId).filter(Boolean);
+  const vids = ids.length ? await details(ids) : [];
+  vids.sort((a, b) => new Date(b.published) - new Date(a.published));
+  return { items: vids, next: r.nextPageToken || null };
+}
+
 /* ---------- state ---------- */
 const state = {
   tab: store.get("lastTab", "subs"),
@@ -286,15 +295,22 @@ const state = {
   search: null,       // { q }
   loading: null,
   error: null,
-  watchKey: null
+  watchKey: null,
+  channel: null,      // { id, name, thumb } when a channel page is open
+  subsView: store.get("subsView", "latest"),   // "latest" | "channels"
+  subsFilter: ""
 };
-const activeKey = () => (state.search ? "search" : state.tab);
+let ignorePop = false;
+function activeKey() {
+  if (state.channel) return (state.search ? "chs:" : "ch:") + state.channel.id;
+  return state.search ? "search" : state.tab;
+}
 const tabById = (id) => S.tabs.find((t) => t.id === id);
 function tabQuery(t) { return (t.q || "").split("\n").map((s) => s.trim()).filter(Boolean).join("|"); }
 
 async function load(key, { force = false, more = false } = {}) {
   let L = state.lists[key];
-  if (!L && !force && key !== "search") {
+  if (!L && !force && tabById(key)) {
     const c = store.get("cache." + key);
     const ttl = key === "subs" ? SUBS_TTL : SEARCH_TTL;
     if (c && Date.now() - c.time < ttl) L = state.lists[key] = { ...c, shown: PAGE };
@@ -308,6 +324,10 @@ async function load(key, { force = false, more = false } = {}) {
     if (key === "subs") {
       if (getToken() && (force || !store.get("subs"))) await refreshChannelList();
       res = await subsFeed();
+    } else if (key.startsWith("ch:")) {
+      res = await channelUploads(key.slice(3), more ? L?.next : undefined);
+    } else if (key.startsWith("chs:")) {
+      res = await searchPage(state.search.q, { channelId: key.slice(4) }, more ? L?.next : undefined);
     } else if (key === "search") {
       res = await searchPage(state.search.q, {}, more ? L?.next : undefined);
     } else {
@@ -321,7 +341,7 @@ async function load(key, { force = false, more = false } = {}) {
     } else {
       L = state.lists[key] = { items: res.items, next: res.next, shown: PAGE, time: Date.now() };
     }
-    if (key !== "search") store.set("cache." + key, { items: L.items.slice(0, 300), next: L.next, time: L.time });
+    if (tabById(key)) store.set("cache." + key, { items: L.items.slice(0, 300), next: L.next, time: L.time });
   } catch (e) {
     state.error = friendly(e);
   }
@@ -342,7 +362,7 @@ function showMore() {
 function renderTabs() {
   const nav = $("#tabs");
   nav.replaceChildren(...S.tabs.map((t) => h("button", {
-    class: "tab", "aria-current": !state.search && state.tab === t.id ? "true" : "false",
+    class: "tab", "aria-current": (state.channel ? t.id === "subs" : !state.search && state.tab === t.id) ? "true" : "false",
     onclick: () => selectTab(t.id)
   }, t.name)));
 }
@@ -372,9 +392,27 @@ function emptyState(title, text, ...buttons) {
   return h("div", { class: "empty" }, h("h2", {}, title), text ? h("p", {}, text) : null, h("div", { class: "row", }, ...buttons));
 }
 
+function channelRow(c) {
+  return h("button", { class: "chan", onclick: () => openChannel(c) },
+    c.thumb ? h("img", { class: "avatar", src: c.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+            : h("span", { class: "avatar initial" }, (c.name || "?").trim().charAt(0).toUpperCase()),
+    h("span", { class: "chan-name" }, c.name));
+}
+
+function videoList(key, L, kids, emptyText) {
+  const visible = L.items.filter(allowed);
+  const shown = visible.slice(0, L.shown);
+  if (!shown.length && state.loading !== key) kids.push(emptyState("Nothing here yet", emptyText));
+  else kids.push(h("div", { class: "list" }, shown.map((v) => card(v, key))));
+  if (state.loading === key) kids.push(h("p", { class: "empty" }, "Loading..."));
+  else if (visible.length > L.shown || L.next) kids.push(h("button", { class: "more", onclick: showMore }, "Show more"));
+}
+
 function render() {
   renderTabs();
-  $("#clearSearch").hidden = !state.search;
+  const input = $("#searchInput");
+  input.placeholder = state.channel ? `Search ${state.channel.name}` : state.tab === "subs" ? "Search your channels" : "Search YouTube";
+  $("#clearSearch").hidden = !(state.search || (state.tab === "subs" && !state.channel && state.subsFilter));
   const main = $("#content");
   const key = activeKey();
   const L = state.lists[key];
@@ -387,8 +425,23 @@ function render() {
     return;
   }
 
+  /* channel page */
+  if (state.channel) {
+    const c = state.channel;
+    kids.push(h("button", { class: "crumb", onclick: () => closeChannel() }, "Subscriptions"));
+    kids.push(h("div", { class: "chan-head" }, channelAvatar(c), h("h2", {}, c.name)));
+    if (state.search) kids.push(h("p", { class: "note" }, h("span", {}, `Results for "${state.search.q}"`),
+      h("button", { onclick: clearSearch }, "All videos")));
+    if (state.error) kids.push(h("p", { class: "note" }, h("span", {}, state.error)));
+    if (!L && state.loading === key) kids.push(skeleton());
+    else if (L) videoList(key, L, kids, state.search ? "No videos matched. Try other words." : "This channel has no videos that pass your filters.");
+    main.replaceChildren(...kids);
+    return;
+  }
+
   if (state.search) kids.push(h("p", { class: "note" }, h("span", {}, `Results for "${state.search.q}"`)));
 
+  /* subscriptions tab */
   if (key === "subs") {
     const subs = store.get("subs");
     if (!subs || !subs.channels.length) {
@@ -397,31 +450,85 @@ function render() {
         getToken() ? null : h("button", { class: "primary", onclick: signIn }, "Sign in with Google")));
       return;
     }
-    kids.push(h("p", { class: "note" },
-      h("span", {}, `${subs.channels.length} channels`),
-      h("button", { onclick: () => (getToken() ? load("subs", { force: true }) : signIn()) }, getToken() ? "Update channels" : "Sign in to update")));
+    const channels = subs.channels.filter((c) => !blockedIds.has(c.id));
+    const f = state.subsFilter.trim().toLowerCase();
+
+    if (f) {
+      const matchCh = channels.filter((c) => c.name.toLowerCase().includes(f));
+      kids.push(h("h3", { class: "section" }, "Channels"));
+      kids.push(matchCh.length ? h("div", { class: "chan-list" }, matchCh.map(channelRow))
+                               : h("p", { class: "hint" }, "None of your channels match."));
+      const vids = L ? L.items.filter(allowed).filter((v) => (v.title + " " + v.channel).toLowerCase().includes(f)).slice(0, 30) : [];
+      if (vids.length) {
+        kids.push(h("h3", { class: "section" }, "Recent videos"));
+        kids.push(h("div", { class: "list" }, vids.map((v) => card(v, key))));
+      }
+      kids.push(h("button", { class: "more", onclick: () => searchYouTube(state.subsFilter.trim()) }, `Search all of YouTube for "${state.subsFilter.trim()}"`));
+      main.replaceChildren(...kids);
+      return;
+    }
+
+    kids.push(h("div", { class: "seg-row" },
+      h("div", { class: "seg" },
+        h("button", { "aria-pressed": state.subsView === "latest" ? "true" : "false", onclick: () => setSubsView("latest") }, "Latest"),
+        h("button", { "aria-pressed": state.subsView === "channels" ? "true" : "false", onclick: () => setSubsView("channels") }, `Channels ${channels.length}`)),
+      h("button", { class: "link", onclick: () => (getToken() ? load("subs", { force: true }) : signIn()) }, getToken() ? "Update" : "Sign in to update")));
+
+    if (state.subsView === "channels") {
+      kids.push(h("div", { class: "chan-list" }, channels.map(channelRow)));
+      main.replaceChildren(...kids);
+      return;
+    }
   }
 
   if (state.error) kids.push(h("p", { class: "note" }, h("span", {}, state.error)));
-
   if (!L && state.loading === key) { kids.push(skeleton()); main.replaceChildren(...kids); return; }
-
-  if (L) {
-    const visible = L.items.filter(allowed);
-    const shown = visible.slice(0, L.shown);
-    if (!shown.length && state.loading !== key) {
-      kids.push(emptyState("Nothing here yet", "Try refreshing, or change the words for this tab in Settings."));
-    } else {
-      kids.push(h("div", { class: "list" }, shown.map((v) => card(v, key))));
-    }
-    if (state.loading === key) kids.push(h("p", { class: "empty" }, "Loading..."));
-    else if (visible.length > L.shown || L.next) kids.push(h("button", { class: "more", onclick: showMore }, "Show more"));
-  }
+  if (L) videoList(key, L, kids, "Try refreshing, or change the words for this tab in Settings.");
   main.replaceChildren(...kids);
 }
 
+function channelAvatar(c) {
+  return c.thumb ? h("img", { class: "avatar", src: c.thumb, alt: "", referrerpolicy: "no-referrer" })
+                 : h("span", { class: "avatar initial" }, (c.name || "?").trim().charAt(0).toUpperCase());
+}
+
+function setSubsView(v) { state.subsView = v; store.set("subsView", v); render(); }
+
+function openChannel(c) {
+  state.channel = c; state.search = null; state.subsFilter = "";
+  $("#searchInput").value = ""; $("#searchInput").blur();
+  history.pushState({ channel: c.id }, "");
+  window.scrollTo(0, 0);
+  load("ch:" + c.id);
+}
+
+function closeChannel(fromPop = false) {
+  if (!state.channel) return;
+  state.channel = null; state.search = null;
+  $("#searchInput").value = "";
+  if (!fromPop && history.state && history.state.channel) { ignorePop = true; history.back(); }
+  window.scrollTo(0, 0);
+  render();
+}
+
+function clearSearch() {
+  $("#searchInput").value = "";
+  if (state.channel) { state.search = null; render(); return; }
+  if (state.tab === "subs" && state.subsFilter) { state.subsFilter = ""; render(); return; }
+  selectTab(state.tab);
+}
+
+function searchYouTube(q) {
+  if (!q) return;
+  state.subsFilter = "";
+  state.search = { q };
+  delete state.lists.search;
+  window.scrollTo(0, 0);
+  load("search");
+}
+
 function selectTab(id) {
-  state.search = null; $("#searchInput").value = "";
+  state.search = null; state.subsFilter = ""; state.channel = null; $("#searchInput").value = "";
   state.tab = id; store.set("lastTab", id);
   window.scrollTo(0, 0);
   load(id);
@@ -513,7 +620,7 @@ function closeWatch(fromPop = false) {
   w.hidden = true;
   $("#upNext").replaceChildren(); $("#upNext").hidden = true;
   document.body.style.overflow = "";
-  if (!fromPop && history.state && history.state.watch) history.back();
+  if (!fromPop && history.state && history.state.watch) { ignorePop = true; history.back(); }
   render();
 }
 
@@ -640,18 +747,31 @@ function restoreSettings() {
 $("#searchForm").addEventListener("submit", (e) => {
   e.preventDefault();
   const q = $("#searchInput").value.trim();
-  if (!q) return;
   $("#searchInput").blur();
-  state.search = { q };
-  delete state.lists.search;
-  window.scrollTo(0, 0);
-  load("search");
+  if (!q) return;
+  if (state.channel) {
+    state.search = { q };
+    delete state.lists["chs:" + state.channel.id];
+    window.scrollTo(0, 0);
+    load("chs:" + state.channel.id);
+  } else if (state.tab === "subs" && !state.search) {
+    state.subsFilter = q; render();
+  } else {
+    searchYouTube(q);
+  }
 });
-$("#clearSearch").addEventListener("click", () => selectTab(state.tab));
+$("#searchInput").addEventListener("input", (e) => {
+  if (state.tab === "subs" && !state.channel && !state.search) { state.subsFilter = e.target.value; render(); }
+});
+$("#clearSearch").addEventListener("click", clearSearch);
 $("#settingsBtn").addEventListener("click", openSettings);
 $("#refreshBtn").addEventListener("click", () => { window.scrollTo(0, 0); load(activeKey(), { force: true }); });
 $("#backBtn").addEventListener("click", () => closeWatch());
-window.addEventListener("popstate", () => closeWatch(true));
+window.addEventListener("popstate", () => {
+  if (ignorePop) { ignorePop = false; return; }
+  if (!$("#watch").hidden) closeWatch(true);
+  else if (state.channel) closeChannel(true);
+});
 
 /* ---------- start ---------- */
 buildFilter();
