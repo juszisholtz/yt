@@ -11,6 +11,14 @@ const SEARCH_TTL = 6 * 3600e3;         // reuse topic results for 6 hours
 const SUBS_TTL = 60 * 60e3;            // reuse subscription feed for 1 hour
 const SCOPE = "https://www.googleapis.com/auth/youtube.readonly";
 
+// Built-in keys, so a cleared phone only needs "Sign in".
+// The API key only works from juszisholtz.github.io and only for YouTube.
+// A Client ID is public by design.
+const BUILT_IN = {
+  apiKey: "AIzaSyDHf0jLLPYbNm8rkPrSALcxM7Zab81OjZw",
+  clientId: ""
+};
+
 const DEFAULTS = {
   apiKey: "",
   clientId: "",
@@ -106,6 +114,11 @@ function loadSettings() {
   const s = Object.assign(JSON.parse(JSON.stringify(DEFAULTS)), saved);
   if (!Array.isArray(s.tabs) || !s.tabs.length) s.tabs = JSON.parse(JSON.stringify(DEFAULTS.tabs));
   if (!Array.isArray(s.blockChannels)) s.blockChannels = [];
+  return withBuiltIn(s);
+}
+function withBuiltIn(s) {
+  if (!s.apiKey) s.apiKey = BUILT_IN.apiKey;
+  if (!s.clientId) s.clientId = BUILT_IN.clientId;
   return s;
 }
 function saveSettings() { store.set("settings", S); buildFilter(); }
@@ -536,8 +549,8 @@ function openSettings() {
 
   const save = () => {
     const before = JSON.stringify(S.tabs);
-    S.apiKey = f.apiKey.value.trim();
-    S.clientId = f.clientId.value.trim();
+    S.apiKey = f.apiKey.value.trim() || BUILT_IN.apiKey;
+    S.clientId = f.clientId.value.trim() || BUILT_IN.clientId;
     S.minMinutes = Math.max(0, Number(f.min.value) || 0);
     S.blockWords = f.words.value;
     S.openOnYouTube = f.yt.checked;
@@ -614,7 +627,7 @@ function restoreSettings() {
   if (!text) return;
   try {
     const obj = JSON.parse(decodeURIComponent(escape(atob(text.trim()))));
-    S = Object.assign(loadSettings(), obj);
+    S = withBuiltIn(Object.assign(loadSettings(), obj));
     saveSettings();
     state.lists = {};
     S.tabs.forEach((t) => store.del("cache." + t.id));
